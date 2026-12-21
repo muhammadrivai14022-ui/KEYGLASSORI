@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="a11y_desc">Hanya untuk menampilkan overlay keyboard dan mouse di atas game. Tidak membaca layar atau ketikan.</string>
+</resources>
