@@ -31,7 +31,7 @@ import rikka.shizuku.Shizuku
 
 class MainActivity : Activity(), InputReader.Listener {
     // Ganti nama di bawah ini dengan namamu
-    private val CREDIT = "CREATE BY NAMAMU"
+    private val CREDIT = "CREATE BY APAI"
     private val BG = 0xFF000000.toInt()
     private val CARD = 0xFF0C0C0C.toInt()
     private val LINE = 0xFF262626.toInt()
