@@ -1,0 +1,28 @@
+name: Build APK
+on: [push, workflow_dispatch]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Susun folder
+        run: |
+          mkdir -p app/src/main/java/id/keyglass/overlay
+          [ -f app-build.gradle.kts ] && mv app-build.gradle.kts app/build.gradle.kts
+          [ -f AndroidManifest.xml ] && mv AndroidManifest.xml app/src/main/
+          mv *.kt app/src/main/java/id/keyglass/overlay/
+          mkdir -p app/src/main/res/xml app/src/main/res/values
+          [ -f accessibility_config.xml ] && mv accessibility_config.xml app/src/main/res/xml/
+          [ -f strings.xml ] && mv strings.xml app/src/main/res/values/
+          for f in res__*; do [ -f "$f" ] || continue; d="app/src/main/$(echo "$f" | sed 's#__#/#g')"; mkdir -p "$(dirname "$d")"; mv "$f" "$d"; done
+          ls -R app
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: 8.14.3 }
+      - run: gradle assembleDebug --no-daemon
+      - uses: actions/upload-artifact@v4
+        with:
+          name: KeyGlass-apk
+          path: app/build/outputs/apk/debug/*.apk
+
