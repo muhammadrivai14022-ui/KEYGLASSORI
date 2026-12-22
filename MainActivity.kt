@@ -60,6 +60,7 @@ class MainActivity : Activity(), InputReader.Listener {
     private lateinit var bLock: TextView
     private lateinit var bUnlock: TextView
     private lateinit var tvMap: TextView
+    private lateinit var gamesBox: LinearLayout
     private lateinit var bMapOn: TextView
     private lateinit var bMapOff: TextView
     private val themeBtns = ArrayList<TextView>()
@@ -232,6 +233,15 @@ class MainActivity : Activity(), InputReader.Listener {
         c4.addView(label("Tombol bulat \"K\" muncul di layar. Ketuk K, pilih Editor, lalu taruh titik tombol di atas layar game. Butuh Shizuku aktif.", 12f, SUB),
             LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(14) })
 
+        // --- Permainan saya
+        val c5 = card("Permainan saya")
+        gamesBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        c5.addView(gamesBox, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        rowOf(c5, btn("+ Tambah game") { pickGame() })
+        c5.addView(label("Luncurkan game dari sini: overlay dan pemeta ikut menyala otomatis.", 12f, SUB),
+            LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(14) })
+        buildGames()
+
         refreshChips()
 
         frame = FrameLayout(this)
@@ -350,6 +360,62 @@ class MainActivity : Activity(), InputReader.Listener {
         Prefs.on = true
         val i = Intent(this, OverlayService::class.java).setAction(OverlayService.APPLY)
         if (Build.VERSION.SDK_INT >= 26) startForegroundService(i) else startService(i)
+        refresh()
+    }
+
+    // ---------- permainan saya ----------
+    private fun gameList(): MutableList<String> =
+        Prefs.games.split("|").filter { it.isNotBlank() }.toMutableList()
+
+    private fun appLabel(pkg: String): String =
+        try { packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)).toString() } catch (_: Throwable) { pkg }
+
+    private fun buildGames() {
+        gamesBox.removeAllViews()
+        val l = gameList()
+        if (l.isEmpty()) {
+            gamesBox.addView(label("Belum ada game. Tekan \"+ Tambah game\".", 13f, SUB),
+                LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(10) })
+            return
+        }
+        for (pkg in l) {
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+            val icon = android.widget.ImageView(this).apply {
+                try { setImageDrawable(packageManager.getApplicationIcon(pkg)) } catch (_: Throwable) {}
+            }
+            row.addView(icon, LinearLayout.LayoutParams(dp(40), dp(40)).apply { marginEnd = dp(12) })
+            row.addView(label(appLabel(pkg), 15f, FG, true), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+            row.addView(btn("Hapus") { l.remove(pkg); Prefs.games = l.joinToString("|"); buildGames() }.apply { textSize = 12f },
+                LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginEnd = dp(8) })
+            row.addView(btn("Luncurkan") { launchGame(pkg) }.also { style(it, true) },
+                LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
+            gamesBox.addView(row, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(10) })
+        }
+    }
+
+    private fun pickGame() {
+        val q = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        val apps = packageManager.queryIntentActivities(q, 0)
+            .map { it.activityInfo.packageName to it.loadLabel(packageManager).toString() }
+            .filter { it.first != packageName }
+            .distinctBy { it.first }
+            .sortedBy { it.second.lowercase() }
+        if (apps.isEmpty()) { Toast.makeText(this, "Daftar aplikasi tidak terbaca.", Toast.LENGTH_LONG).show(); return }
+        android.app.AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+            .setTitle("Pilih game")
+            .setItems(apps.map { it.second }.toTypedArray()) { _, i ->
+                val l = gameList(); if (apps[i].first !in l) l.add(apps[i].first)
+                Prefs.games = l.joinToString("|"); buildGames()
+            }.show()
+    }
+
+    private fun launchGame(pkg: String) {
+        val i = packageManager.getLaunchIntentForPackage(pkg)
+        if (i == null) { Toast.makeText(this, "Game tidak bisa dibuka.", Toast.LENGTH_LONG).show(); return }
+        Prefs.mapOn = true
+        if (!Prefs.on) { overlayOn(); if (!Prefs.on) { Prefs.mapOn = false; refresh(); return } } else applyOverlay()
+        if (!InputReader.running && shizukuReady() && shizukuGranted()) InputReader.start()
+        startActivity(i)
         refresh()
     }
 

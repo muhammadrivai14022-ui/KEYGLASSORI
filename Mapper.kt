@@ -35,11 +35,67 @@ object Mapper : InputReader.Listener {
         } catch (_: Throwable) {}
     }
 
-    fun save() {
+    fun toJson(l: List<Item>): String {
         val a = JSONArray()
-        for (m in items) a.put(JSONObject().put("s", m.stick).put("k", m.key).put("x", m.x.toDouble()).put("y", m.y.toDouble()))
-        Prefs.mapJson = a.toString()
+        for (m in l) a.put(JSONObject().put("s", m.stick).put("k", m.key).put("x", m.x.toDouble()).put("y", m.y.toDouble()))
+        return a.toString()
     }
+
+    fun save() { Prefs.mapJson = toJson(items) }
+
+    fun applyJson(s: String): Boolean = try {
+        val a = JSONArray(s)
+        val l = ArrayList<Item>()
+        for (i in 0 until a.length()) {
+            val o = a.getJSONObject(i)
+            l.add(Item(o.getBoolean("s"), o.getString("k"), o.getDouble("x").toFloat(), o.getDouble("y").toFloat()))
+        }
+        releaseAll(); items.clear(); items.addAll(l.take(25)); save(); true
+    } catch (_: Throwable) { false }
+
+    fun count(json: String): Int = try { JSONArray(json).length() } catch (_: Throwable) { 0 }
+
+    // ---- profil
+    fun profiles(): List<Pair<String, String>> = try {
+        val a = JSONArray(Prefs.profJson.ifEmpty { "[]" })
+        (0 until a.length()).map { a.getJSONObject(it).let { o -> o.getString("n") to o.getString("d") } }
+    } catch (_: Throwable) { emptyList() }
+
+    private fun saveProfiles(l: List<Pair<String, String>>) {
+        val a = JSONArray(); for ((n, d) in l) a.put(JSONObject().put("n", n).put("d", d)); Prefs.profJson = a.toString()
+    }
+
+    fun addProfile(name: String? = null, data: String? = null): String {
+        val l = profiles().toMutableList()
+        val n = name ?: "Profil ${l.size + 1}"
+        l.add(n to (data ?: toJson(items))); saveProfiles(l); return n
+    }
+
+    fun delProfile(i: Int) { val l = profiles().toMutableList(); if (i in l.indices) { l.removeAt(i); saveProfiles(l) } }
+
+    // ---- template (posisi perkiraan, atur ulang di Editor)
+    private fun tpl(stick: Boolean, vararg t: Triple<String, Float, Float>): String {
+        val l = ArrayList<Item>()
+        if (stick) l.add(Item(true, "WASD", 0.16f, 0.68f))
+        for ((k, x, y) in t) l.add(Item(false, k, x, y))
+        return toJson(l)
+    }
+    val templates: List<Pair<String, String>> by lazy {
+        listOf(
+            "Standar tembak" to tpl(true,
+                Triple("KEY_SPACE", 0.90f, 0.78f), Triple("KEY_LEFTCTRL", 0.80f, 0.86f), Triple("KEY_R", 0.72f, 0.62f),
+                Triple("KEY_E", 0.62f, 0.50f), Triple("KEY_F", 0.80f, 0.55f), Triple("KEY_G", 0.90f, 0.58f),
+                Triple("KEY_1", 0.40f, 0.92f), Triple("KEY_2", 0.46f, 0.92f), Triple("KEY_3", 0.52f, 0.92f),
+                Triple("KEY_4", 0.58f, 0.92f), Triple("KEY_TAB", 0.50f, 0.10f)),
+            "MOBA 5 tombol" to tpl(true,
+                Triple("KEY_SPACE", 0.88f, 0.78f), Triple("KEY_J", 0.72f, 0.84f), Triple("KEY_K", 0.76f, 0.66f),
+                Triple("KEY_L", 0.88f, 0.55f), Triple("KEY_R", 0.95f, 0.70f), Triple("KEY_B", 0.60f, 0.90f),
+                Triple("KEY_TAB", 0.50f, 0.10f))
+        )
+    }
+
+    @Volatile var typing = false; private set
+    fun setTyping(t: Boolean) { typing = t; if (t) releaseAll() }
 
     fun screen(c: Context): Pair<Int, Int> {
         val wm = c.applicationContext.getSystemService(Context.WINDOW_SERVICE) as WindowManager
@@ -74,7 +130,7 @@ object Mapper : InputReader.Listener {
 
     override fun onKey(name: String, down: Boolean) {
         val c = app ?: return
-        if (!active || paused) return
+        if (!active || paused || typing) return
         if (!Injector.running) Injector.start(c)
         val (w, h) = screen(c)
         if (name in STICK) {

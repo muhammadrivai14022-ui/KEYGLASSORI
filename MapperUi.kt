@@ -88,7 +88,7 @@ class MapperUi(private val ctx: Context, private val type: Int) : InputReader.Li
                     }
                     MotionEvent.ACTION_UP -> {
                         if (moved) { Prefs.mapBx = (p.x / dens).toInt(); Prefs.mapBy = (p.y / dens).toInt() }
-                        else if (menu == null) openMenu("main") else closeMenu()
+                        else if (menu == null) openMenu() else closeMenu()
                     }
                 }
                 return true
@@ -100,7 +100,7 @@ class MapperUi(private val ctx: Context, private val type: Int) : InputReader.Li
 
     private fun refreshBubble() {
         val b = bubble ?: return
-        val on = Mapper.active
+        val on = Mapper.active && !Mapper.typing
         b.background = GradientDrawable().apply {
             shape = GradientDrawable.OVAL
             setColor(if (on) FG else Color.BLACK); setStroke(dp(2), FG)
@@ -109,75 +109,146 @@ class MapperUi(private val ctx: Context, private val type: Int) : InputReader.Li
         b.alpha = 0.85f
     }
 
-    // ---------- menu ----------
-    private fun closeMenu() { menu?.let { try { wm.removeView(it) } catch (_: Throwable) {} }; menu = null }
+    // ---------- menu (bar atas) ----------
+    private var panel: View? = null
+    private var tab = 0
 
-    private fun openMenu(page: String) {
+    private fun closePanel() { panel?.let { try { wm.removeView(it) } catch (_: Throwable) {} }; panel = null }
+    private fun closeMenu() { closePanel(); menu?.let { try { wm.removeView(it) } catch (_: Throwable) {} }; menu = null }
+
+    private fun barItem(t: String, active: Boolean = false, f: () -> Unit) = TextView(ctx).apply {
+        text = t; textSize = 12f; gravity = Gravity.CENTER
+        setPadding(dp(12), dp(10), dp(12), dp(10))
+        setTextColor(if (active) Color.BLACK else FG)
+        if (active) { background = rounded(FG, 10, false); typeface = Typeface.DEFAULT_BOLD }
+        setOnClickListener { f() }
+    }
+
+    private fun openMenu() {
         closeMenu()
-        val card = LinearLayout(ctx).apply {
+        val bar = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(8), dp(6), dp(8), dp(6)); background = rounded(BG, 14)
+        }
+        bar.addView(barItem("Konfigurasi") { openProfiles() })
+        bar.addView(barItem("Editor") { openEditor() })
+        bar.addView(barItem("Pengaturan") { openSettings() })
+        bar.addView(barItem("Ketik", Mapper.typing) { Mapper.setTyping(!Mapper.typing); refreshBubble(); openMenu() })
+        bar.addView(barItem("Tutorial") { openTutorial() })
+        bar.addView(barItem("Kembali") { closeMenu() })
+        val p = lp(-2, -2, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS)
+        p.gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL; p.y = dp(8)
+        menu = bar
+        wm.addView(bar, p)
+    }
+
+    private fun card(title: String): LinearLayout {
+        val c = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(14), dp(12), dp(14), dp(14))
-            background = rounded(BG, 14)
+            setPadding(dp(16), dp(14), dp(16), dp(14)); background = rounded(BG, 14)
         }
-        fun add(v: View, top: Int = 8) = card.addView(v, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(top) })
-        when (page) {
-            "main" -> {
-                card.addView(label("PEMETA", 11f, SUB, true).apply { letterSpacing = 0.2f })
-                add(label(if (Mapper.active) "Aktif · ${Mapper.items.size} titik" else "Mati", 13f, FG), 4)
-                add(btn("Editor") { openEditor() }, 12)
-                add(btn("Konfigurasi") { openMenu("cfg") })
-                add(btn("Tutorial") { openMenu("tut") })
-                add(btn("Kembali") { closeMenu() })
-            }
-            "cfg" -> {
-                card.addView(label("KONFIGURASI", 11f, SUB, true).apply { letterSpacing = 0.2f })
-                val r = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
-                r.addView(btn("Nyala", Prefs.mapRun) { Prefs.mapRun = true; Mapper.start(ctx); refreshBubble(); openMenu("cfg") },
-                    LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dp(8) })
-                r.addView(btn("Mati", !Prefs.mapRun) { Prefs.mapRun = false; Mapper.stop(); refreshBubble(); openMenu("cfg") },
-                    LinearLayout.LayoutParams(0, -2, 1f))
-                add(r, 12)
-                val tv = label("Radius joystick  ${Prefs.mapR}%", 12f, SUB)
-                add(tv, 14)
-                val sb = SeekBar(ctx).apply {
-                    max = 24; progress = Prefs.mapR - 6
-                    setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                        override fun onProgressChanged(s: SeekBar, p: Int, u: Boolean) { tv.text = "Radius joystick  ${p + 6}%" }
-                        override fun onStartTrackingTouch(s: SeekBar) {}
-                        override fun onStopTrackingTouch(s: SeekBar) { Prefs.mapR = s.progress + 6 }
-                    })
-                }
-                add(sb, 2)
-                add(btn("Hapus semua titik") { Mapper.items.clear(); Mapper.save(); openMenu("cfg") }, 12)
-                add(btn("Kembali") { openMenu("main") })
-            }
-            else -> {
-                card.addView(label("TUTORIAL", 11f, SUB, true).apply { letterSpacing = 0.2f })
-                add(label(
-                    "1. Buka game dan masuk ke layar permainan.\n" +
-                    "2. Ketuk K, pilih Editor.\n" +
-                    "3. Tekan \"+ Tap\", ketuk layar tepat di tombol game, lalu tekan tombol keyboard yang diinginkan.\n" +
-                    "4. Tekan \"Joystick\", seret lingkarannya ke joystick game. Jalan dengan W A S D.\n" +
-                    "5. Tekan Selesai. Tombol keyboard kini menyentuh layar di titik itu.\n\n" +
-                    "Butuh Shizuku aktif. Atur titik saat game sudah terbuka, supaya posisinya tepat.",
-                    12f, FG), 10)
-                add(btn("Kembali") { openMenu("main") }, 12)
+        c.addView(label(title, 11f, SUB, true).apply { letterSpacing = 0.2f })
+        return c
+    }
+
+    private fun LinearLayout.put(v: View, top: Int = 8) = addView(v, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(top) })
+
+    private fun showPanel(c: View, widthDp: Int) {
+        closePanel()
+        val p = lp(dp(widthDp), -2, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS)
+        p.gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL; p.y = dp(66)
+        panel = c
+        wm.addView(c, p)
+    }
+
+    private fun openSettings() {
+        val c = card("PENGATURAN")
+        val r = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
+        r.addView(btn("Pemetaan nyala", Prefs.mapRun) { Prefs.mapRun = true; Mapper.start(ctx); refreshBubble(); openSettings() },
+            LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dp(8) })
+        r.addView(btn("Mati", !Prefs.mapRun) { Prefs.mapRun = false; Mapper.stop(); refreshBubble(); openSettings() },
+            LinearLayout.LayoutParams(0, -2, 1f))
+        c.put(r, 12)
+        val tv = label("Radius joystick  ${Prefs.mapR}%", 12f, SUB)
+        c.put(tv, 14)
+        c.put(SeekBar(ctx).apply {
+            max = 24; progress = Prefs.mapR - 6
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(s: SeekBar, p: Int, u: Boolean) { tv.text = "Radius joystick  ${p + 6}%" }
+                override fun onStartTrackingTouch(s: SeekBar) {}
+                override fun onStopTrackingTouch(s: SeekBar) { Prefs.mapR = s.progress + 6 }
+            })
+        }, 2)
+        c.put(btn("Tutup") { closePanel() }, 12)
+        showPanel(c, 320)
+    }
+
+    private fun openTutorial() {
+        val c = card("TUTORIAL")
+        c.put(label(
+            "1. Masuk ke layar permainan, ketuk K lalu Editor.\n" +
+            "2. \"+ Tap\": ketuk layar di tombol game, lalu tekan tombol keyboard.\n" +
+            "3. \"Joystick\": seret lingkaran ke joystick game (jalan dengan W A S D).\n" +
+            "4. Simpan. Tombol keyboard kini menyentuh layar di titik itu.\n" +
+            "5. Konfigurasi: pakai template atau simpan profil sendiri.\n" +
+            "6. Ketik: matikan pemetaan sementara agar bisa mengetik (chat).\n\n" +
+            "Butuh Shizuku aktif. Atur titik saat game sudah terbuka.", 12f, FG), 10)
+        c.put(btn("Tutup") { closePanel() }, 12)
+        showPanel(c, 340)
+    }
+
+    private fun clip() = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+
+    private fun profRow(name: String, sub: String, acts: List<Pair<String, () -> Unit>>): LinearLayout {
+        val r = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        val col = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
+        col.addView(label(name, 14f, FG, true)); col.addView(label(sub, 11f, SUB))
+        r.addView(col, LinearLayout.LayoutParams(0, -2, 1f))
+        for ((t, f) in acts) r.addView(btn(t) { f() }.apply { setPadding(dp(12), dp(8), dp(12), dp(8)); textSize = 12f },
+            LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(6) })
+        return r
+    }
+
+    private fun openProfiles() {
+        val c = card("KONFIGURASI")
+        val msg = label("", 12f, SUB)
+        val tabs = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
+        tabs.addView(btn("Template", tab == 0) { tab = 0; openProfiles() }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dp(8) })
+        tabs.addView(btn("Saya", tab == 1) { tab = 1; openProfiles() }, LinearLayout.LayoutParams(0, -2, 1f))
+        c.put(tabs, 12)
+        val list = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
+        if (tab == 0) {
+            for ((n, j) in Mapper.templates) list.put(profRow(n, "${Mapper.count(j)} komponen · perkiraan posisi",
+                listOf("Pakai" to { Mapper.applyJson(j); msg.text = "Template \"$n\" dipakai. Atur posisi di Editor." })), 10)
+        } else {
+            val ps = Mapper.profiles()
+            if (ps.isEmpty()) list.put(label("Belum ada profil. Tekan Buat untuk menyimpan titik saat ini.", 12f, SUB), 10)
+            ps.forEachIndexed { i, (n, j) ->
+                list.put(profRow(n, "${Mapper.count(j)} komponen", listOf(
+                    "Pakai" to { Mapper.applyJson(j); msg.text = "Profil \"$n\" dipakai." },
+                    "Salin" to { clip().setPrimaryClip(android.content.ClipData.newPlainText("keyglass", j)); msg.text = "Disalin ke clipboard." },
+                    "Hapus" to { Mapper.delProfile(i); openProfiles() })), 10)
             }
         }
-        val bp = bubbleLp
-        val sw = Mapper.screen(ctx).first
-        val p = lp(dp(240), -2, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS)
-        var x = (bp?.x ?: 0) + dp(52)
-        if (x + dp(240) > sw) x = (bp?.x ?: 0) - dp(248)
-        p.x = x.coerceAtLeast(0); p.y = bp?.y ?: dp(100)
-        menu = card
-        wm.addView(card, p)
+        c.addView(android.widget.ScrollView(ctx).apply { addView(list) }, LinearLayout.LayoutParams(-1, dp(190)))
+        c.put(msg, 8)
+        val r = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
+        r.addView(btn("Buat") { Mapper.addProfile(); tab = 1; openProfiles() }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dp(8) })
+        r.addView(btn("Impor") {
+            val t = try { clip().primaryClip?.getItemAt(0)?.text?.toString() ?: "" } catch (_: Throwable) { "" }
+            if (t.isNotEmpty() && Mapper.count(t) > 0 && Mapper.applyJson(t)) { Mapper.addProfile("Impor ${Mapper.profiles().size + 1}", t); tab = 1; openProfiles() }
+            else msg.text = "Impor gagal: salin dulu teks profil ke clipboard."
+        }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dp(8) })
+        r.addView(btn("Tutup") { closePanel() }, LinearLayout.LayoutParams(0, -2, 1f))
+        c.put(r, 8)
+        showPanel(c, 420)
     }
 
     // ---------- editor ----------
     private fun openEditor() {
         closeMenu()
         Mapper.pause(true)
+        val snap = Mapper.toJson(Mapper.items)
         val root = FrameLayout(ctx)
         val v = EditorView()
         ev = v
@@ -186,12 +257,14 @@ class MapperUi(private val ctx: Context, private val type: Int) : InputReader.Li
         val bar = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), dp(10), dp(12), 0) }
         val row = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_HORIZONTAL }
         fun b(t: String, f: () -> Unit) = btn(t) { f() }.also {
-            row.addView(it, LinearLayout.LayoutParams(dp(96), -2).apply { marginStart = dp(4); marginEnd = dp(4) })
+            row.addView(it, LinearLayout.LayoutParams(dp(84), -2).apply { marginStart = dp(3); marginEnd = dp(3) })
         }
+        b("Keluar") { Mapper.applyJson(snap); closeEditor(save = false) }
         b("+ Tap") { v.tool = 1; say("Ketuk layar di posisi tombol game.") }
         b("Joystick") { v.addStick() }
         b("Hapus") { v.deleteSel() }
-        b("Selesai") { closeEditor() }
+        b("Reset") { Mapper.items.clear(); v.sel = null; v.invalidate(); say("Semua titik dihapus.") }
+        b("Simpan") { closeEditor() }
         bar.addView(row)
         val h = label("", 12f, FG).apply {
             gravity = Gravity.CENTER; setPadding(dp(12), dp(6), dp(12), dp(6)); background = rounded(0xCC000000.toInt(), 10)
@@ -209,12 +282,12 @@ class MapperUi(private val ctx: Context, private val type: Int) : InputReader.Li
         wm.addView(root, p)
     }
 
-    private fun closeEditor() {
+    private fun closeEditor(save: Boolean = true) {
         val e = editor ?: return
         InputReader.remove(this)
         try { wm.removeView(e) } catch (_: Throwable) {}
         editor = null; ev = null; hint = null
-        Mapper.save()
+        if (save) Mapper.save()
         Mapper.pause(false)
         refreshBubble()
     }

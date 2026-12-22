@@ -3,7 +3,11 @@
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-    <queries><package android:name="moe.shizuku.privileged.api" /></queries>
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent><package android:name="moe.shizuku.privileged.api" /></queries>
     <application
         android:label="KeyGlass"
         android:icon="@mipmap/ic_launcher"

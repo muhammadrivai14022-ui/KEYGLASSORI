@@ -24,6 +24,8 @@ object Prefs {
     var mapBx: Int get() = sp.getInt("mapbx", 16); set(v) = sp.edit().putInt("mapbx", v).apply()
     var mapBy: Int get() = sp.getInt("mapby", 220); set(v) = sp.edit().putInt("mapby", v).apply()
     var mapJson: String get() = sp.getString("map", "") ?: ""; set(v) = sp.edit().putString("map", v).apply()
+    var games: String get() = sp.getString("games", "") ?: ""; set(v) = sp.edit().putString("games", v).apply()
+    var profJson: String get() = sp.getString("prof", "") ?: ""; set(v) = sp.edit().putString("prof", v).apply()
     fun loadSkin(c: Context): android.graphics.Bitmap? =
         try { android.graphics.BitmapFactory.decodeFile(java.io.File(c.filesDir, "skin.png").path) } catch (_: Throwable) { null }
     fun scale(): Float = 0.5f + size / 100f * 1.2f   // 0.5x .. 1.7x
