@@ -18,6 +18,12 @@ object Prefs {
     var locked: Boolean get() = sp.getBoolean("locked", false); set(v) = sp.edit().putBoolean("locked", v).apply()
     var x: Int get() = sp.getInt("x", 40); set(v) = sp.edit().putInt("x", v).apply()
     var y: Int get() = sp.getInt("y", 300); set(v) = sp.edit().putInt("y", v).apply()
+    var mapOn: Boolean get() = sp.getBoolean("mapon", false); set(v) = sp.edit().putBoolean("mapon", v).apply()
+    var mapRun: Boolean get() = sp.getBoolean("maprun", true); set(v) = sp.edit().putBoolean("maprun", v).apply()
+    var mapR: Int get() = sp.getInt("mapr", 14); set(v) = sp.edit().putInt("mapr", v).apply()   // radius joystick, % tinggi layar
+    var mapBx: Int get() = sp.getInt("mapbx", 16); set(v) = sp.edit().putInt("mapbx", v).apply()
+    var mapBy: Int get() = sp.getInt("mapby", 220); set(v) = sp.edit().putInt("mapby", v).apply()
+    var mapJson: String get() = sp.getString("map", "") ?: ""; set(v) = sp.edit().putString("map", v).apply()
     fun loadSkin(c: Context): android.graphics.Bitmap? =
         try { android.graphics.BitmapFactory.decodeFile(java.io.File(c.filesDir, "skin.png").path) } catch (_: Throwable) { null }
     fun scale(): Float = 0.5f + size / 100f * 1.2f   // 0.5x .. 1.7x

@@ -12,6 +12,7 @@ class OverlayController(private val ctx: Context, private val type: Int) : Input
     private val wm = ctx.getSystemService(Context.WINDOW_SERVICE) as WindowManager
     private var view: KeyboardView? = null
     private var lp: WindowManager.LayoutParams? = null
+    private var mapper: MapperUi? = null
 
     fun apply() {
         InputReader.add(this)
@@ -51,9 +52,14 @@ class OverlayController(private val ctx: Context, private val type: Int) : Input
         v.theme = Prefs.theme
         v.alpha = Prefs.opacity / 100f
         v.visibility = if (Prefs.shown) View.VISIBLE else View.GONE
+        if (Prefs.mapOn) {
+            if (mapper == null) mapper = MapperUi(ctx, type)
+            mapper!!.show()
+        } else { mapper?.hide(); mapper = null }
     }
 
     fun destroy() {
+        mapper?.hide(); mapper = null
         InputReader.remove(this)
         view?.let { try { wm.removeView(it) } catch (_: Throwable) {} }
         view = null

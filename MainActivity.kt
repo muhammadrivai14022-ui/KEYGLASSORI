@@ -59,6 +59,9 @@ class MainActivity : Activity(), InputReader.Listener {
     private lateinit var bHide: TextView
     private lateinit var bLock: TextView
     private lateinit var bUnlock: TextView
+    private lateinit var tvMap: TextView
+    private lateinit var bMapOn: TextView
+    private lateinit var bMapOff: TextView
     private val themeBtns = ArrayList<TextView>()
     private val enterViews = ArrayList<View>()
     private var wantRead = false
@@ -220,6 +223,15 @@ class MainActivity : Activity(), InputReader.Listener {
         c3.addView(label("Geser: seret overlay untuk memindah. Kunci: sentuhan menembus overlay.", 12f, SUB),
             LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(14) })
 
+        // --- Pemeta
+        val c4 = card("Pemeta tombol")
+        tvMap = label("-", 13f, SUB).also { c4.addView(it, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(8) }) }
+        bMapOn = btn("Nyalakan pemeta") { mapToggle(true) }
+        bMapOff = btn("Matikan") { mapToggle(false) }
+        rowOf(c4, bMapOn, bMapOff)
+        c4.addView(label("Tombol bulat \"K\" muncul di layar. Ketuk K, pilih Editor, lalu taruh titik tombol di atas layar game. Butuh Shizuku aktif.", 12f, SUB),
+            LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(14) })
+
         refreshChips()
 
         frame = FrameLayout(this)
@@ -341,6 +353,12 @@ class MainActivity : Activity(), InputReader.Listener {
         refresh()
     }
 
+    private fun mapToggle(on: Boolean) {
+        Prefs.mapOn = on
+        if (on && !Prefs.on) { overlayOn(); if (!Prefs.on) { Prefs.mapOn = false; return } }
+        applyOverlay(); refresh()
+    }
+
     private fun applyOverlay() {
         if (!Prefs.on) return
         if (Prefs.mode == 1) { KeyGlassA11y.instance?.show(); return }
@@ -373,6 +391,13 @@ class MainActivity : Activity(), InputReader.Listener {
         style(bOn, Prefs.on); style(bOff, !Prefs.on)
         style(bShow, Prefs.shown); style(bHide, !Prefs.shown)
         style(bLock, Prefs.locked); style(bUnlock, !Prefs.locked)
+        style(bMapOn, Prefs.mapOn); style(bMapOff, !Prefs.mapOn)
+        tvMap.text = when {
+            !Prefs.mapOn -> "Pemeta mati."
+            Injector.running -> "Pemeta aktif · ${Mapper.items.size} titik"
+            Injector.error != null -> "Penyuntik gagal: " + Injector.error
+            else -> "Pemeta menunggu Shizuku / penyuntik belum jalan."
+        }
     }
 
     private fun buildPacks() {
