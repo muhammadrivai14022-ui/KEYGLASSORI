@@ -31,7 +31,7 @@ import rikka.shizuku.Shizuku
 
 class MainActivity : Activity(), InputReader.Listener {
     // Ganti nama di bawah ini dengan namamu
-    private val CREDIT = "CREATE BY APAI"
+    private val CREDIT = "CREATE BY NAMAMU"
     private val BG = 0xFF000000.toInt()
     private val CARD = 0xFF0C0C0C.toInt()
     private val LINE = 0xFF262626.toInt()
@@ -50,6 +50,7 @@ class MainActivity : Activity(), InputReader.Listener {
     private lateinit var bOn: TextView
     private lateinit var bOff: TextView
     private val packBtns = ArrayList<TextView>()
+    private lateinit var packBox: LinearLayout
     private lateinit var bSndOn: TextView
     private lateinit var bSndOff: TextView
     private lateinit var bModeA: TextView
@@ -189,12 +190,12 @@ class MainActivity : Activity(), InputReader.Listener {
         bSndOff = btn("Mati") { Prefs.soundOn = false; refresh() }
         rowOf(cs, bSndOn, bSndOff)
         cs.addView(label("Pilih suara", 12f, SUB), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(14) })
-        val pk = ArrayList<View>()
-        ClickSound.NAMES.forEachIndexed { i, n ->
-            val b = btn(n) { Prefs.soundPack = i; ClickSound.test(); refresh() }
-            packBtns.add(b); pk.add(b)
-        }
-        pk.chunked(2).forEach { rowOf(cs, *it.toTypedArray()) }
+        packBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        cs.addView(packBox)
+        buildPacks()
+        rowOf(cs, btn("Tambah suara sendiri") { pickSound() }, btn("Hapus suara ini") { removeSound() })
+        cs.addView(label("Pilih file audio pendek (kurang dari 1 detik, maks 600 KB): wav, mp3, atau ogg.", 12f, SUB),
+            LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(10) })
         slider(cs, "Volume", 0, 100, Prefs.soundVol) { Prefs.soundVol = it; ClickSound.test() }
         rowOf(cs, btn("Tes suara") { ClickSound.test() })
 
@@ -374,6 +375,25 @@ class MainActivity : Activity(), InputReader.Listener {
         style(bLock, Prefs.locked); style(bUnlock, !Prefs.locked)
     }
 
+    private fun buildPacks() {
+        packBox.removeAllViews(); packBtns.clear()
+        val bs = ClickSound.allNames().mapIndexed { i, n ->
+            btn(n) { Prefs.soundPack = i; ClickSound.test(); refresh() }.also { packBtns.add(it) }
+        }
+        bs.chunked(2).forEach { rowOf(packBox, *it.toTypedArray()) }
+        packBtns.forEachIndexed { i, b -> style(b, i == Prefs.soundPack) }
+    }
+
+    private fun pickSound() {
+        startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("audio/*"), 43)
+    }
+
+    private fun removeSound() {
+        val i = Prefs.soundPack - ClickSound.NAMES.size
+        if (i >= 0 && ClickSound.removeCustom(i)) { Prefs.soundPack = 1; buildPacks() }
+        else Toast.makeText(this, "Pilih dulu suara buatanmu di daftar", Toast.LENGTH_SHORT).show()
+    }
+
     private fun pickSkin() {
         val i = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*")
         startActivityForResult(i, 42)
@@ -382,6 +402,12 @@ class MainActivity : Activity(), InputReader.Listener {
     override fun onActivityResult(req: Int, res: Int, data: Intent?) {
         super.onActivityResult(req, res, data)
         val uri = data?.data ?: return
+        if (req == 43 && res == RESULT_OK) {
+            val n = ClickSound.addCustom(this, uri)
+            if (n == null) Toast.makeText(this, "Gagal: file terlalu besar atau bukan audio", Toast.LENGTH_LONG).show()
+            else { Prefs.soundPack = ClickSound.allNames().size - 1; buildPacks(); ClickSound.test() }
+            return
+        }
         if (req != 42 || res != RESULT_OK) return
         try {
             val o = android.graphics.BitmapFactory.Options().apply { inSampleSize = 1 }

@@ -3,6 +3,8 @@ package id.keyglass.overlay
 import android.content.Context
 import android.media.AudioAttributes
 import android.media.SoundPool
+import android.net.Uri
+import android.provider.OpenableColumns
 import android.util.Base64
 import java.io.File
 import kotlin.random.Random
@@ -38,6 +40,8 @@ object ClickSound {
     )
     private var pool: SoundPool? = null
     private val ids = ArrayList<List<Int>>()
+    private val customFiles = ArrayList<File>()
+    private val customIds = ArrayList<Int>()
     @Volatile private var ready = 0
 
     @Synchronized fun init(c: Context) {
@@ -55,15 +59,50 @@ object ClickSound {
             }
             ids.add(l)
         }
+        File(c.filesDir, "snd").listFiles()?.sortedBy { it.name }?.forEach { customFiles.add(it); customIds.add(sp.load(it.path, 1)) }
         pool = sp
+    }
+
+    fun allNames(): List<String> = NAMES.toList() + customFiles.map { it.nameWithoutExtension.take(14) }
+
+    /** Salin file audio pilihan pengguna dan muat sebagai suara baru. Mengembalikan nama atau null jika gagal. */
+    @Synchronized fun addCustom(c: Context, uri: Uri): String? {
+        val sp = pool ?: return null
+        return try {
+            val data = c.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: return null
+            if (data.size > 600_000) return null
+            var nm = "suara.wav"
+            c.contentResolver.query(uri, null, null, null, null)?.use { q ->
+                if (q.moveToFirst()) { val i = q.getColumnIndex(OpenableColumns.DISPLAY_NAME); if (i >= 0) nm = q.getString(i) ?: nm }
+            }
+            nm = nm.replace(Regex("[^A-Za-z0-9._-]"), "_")
+            val dir = File(c.filesDir, "snd").also { it.mkdirs() }
+            var f = File(dir, nm); var n = 2
+            while (f.exists()) { f = File(dir, n.toString() + "_" + nm); n++ }
+            f.writeBytes(data)
+            customFiles.add(f); customIds.add(sp.load(f.path, 1))
+            f.nameWithoutExtension
+        } catch (_: Throwable) { null }
+    }
+
+    @Synchronized fun removeCustom(i: Int): Boolean {
+        if (i !in customFiles.indices) return false
+        try { pool?.unload(customIds[i]) } catch (_: Throwable) {}
+        customFiles[i].delete(); customFiles.removeAt(i); customIds.removeAt(i)
+        return true
     }
 
     fun play() {
         if (!Prefs.soundOn || ready == 0) return
         val v = Prefs.soundVol / 100f
         val p = Prefs.soundPack
-        val list = if (p in ids.indices) ids[p] else ids[Random.nextInt(ids.size)]
-        try { pool?.play(list[Random.nextInt(list.size)], v, v, 1, 0, 0.94f + Random.nextFloat() * 0.12f) } catch (_: Throwable) {}
+        val id: Int? = when {
+            p < PACKS.size -> ids[p].let { it[Random.nextInt(it.size)] }
+            p == PACKS.size -> ids[Random.nextInt(ids.size)].let { it[Random.nextInt(it.size)] }
+            else -> customIds.getOrNull(p - NAMES.size)
+        }
+        if (id == null) return
+        try { pool?.play(id, v, v, 1, 0, 0.96f + Random.nextFloat() * 0.08f) } catch (_: Throwable) {}
     }
 
     fun test() { val o = Prefs.soundOn; Prefs.soundOn = true; play(); Prefs.soundOn = o }
