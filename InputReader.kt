@@ -20,6 +20,7 @@ object InputReader {
     @Volatile var running = false; private set
     @Volatile var events = 0L; private set
     @Volatile var error: String? = null; private set
+    @Volatile private var lastRaw = 0L
     private var proc: Process? = null
 
     fun add(l: Listener) { listeners.addIfAbsent(l) }
@@ -64,7 +65,7 @@ object InputReader {
                 val name = t[2]
                 if (!name.startsWith("KEY_") && !name.startsWith("BTN_")) return
                 val down = when (t[3]) { "DOWN" -> true; "UP" -> false; else -> return }
-                events++
+                events++; lastRaw = System.currentTimeMillis()
                 if (down && name.startsWith("KEY_")) ClickSound.play()
                 main.post { for (l in listeners) l.onKey(name, down) }
             }
@@ -76,5 +77,12 @@ object InputReader {
                 main.post { for (l in listeners) l.onRel(dx, dy, w) }
             }
         }
+    }
+
+    /** Jalur cadangan: tombol dari Accessibility (dipakai bila getevent tidak menerima apa-apa, mis. saat mapper aktif). */
+    fun inject(name: String, down: Boolean) {
+        val rawAlive = System.currentTimeMillis() - lastRaw < 400
+        if (!rawAlive && down) ClickSound.play()
+        main.post { for (l in listeners) l.onKey(name, down) }
     }
 }
