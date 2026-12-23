@@ -126,12 +126,13 @@ class MapperUi(private val ctx: Context, private val type: Int,
         setOnClickListener { f() }
     }
 
-    private fun tile(t: String, active: Boolean = false, locked: Boolean = false, f: () -> Unit) = TextView(ctx).apply {
-        text = if (locked) "$t\nsegera" else t; textSize = 12.5f; gravity = Gravity.CENTER
-        setPadding(dp(8), dp(8), dp(8), dp(8))
-        background = if (active) rounded(FG, 12, false) else rounded(CHIP, 12)
-        setTextColor(if (active) Color.BLACK else if (locked) SUB else FG)
-        if (active) typeface = Typeface.DEFAULT_BOLD
+    private fun tile(tag: String, t: String, active: Boolean = false, locked: Boolean = false, f: () -> Unit) = LinearLayout(ctx).apply {
+        orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
+        setPadding(dp(4), dp(6), dp(4), dp(6))
+        background = if (active) rounded(FG, 10, false) else rounded(CHIP, 10)
+        addView(label(tag, 15f, if (active) Color.BLACK else if (locked) 0xFF555555.toInt() else FG, true).apply { gravity = Gravity.CENTER })
+        addView(label(if (locked) "segera" else t, 10f, if (active) Color.BLACK else SUB).apply { gravity = Gravity.CENTER },
+            LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
         if (!locked) setOnClickListener { f() }
     }
 
@@ -145,35 +146,34 @@ class MapperUi(private val ctx: Context, private val type: Int,
         val head = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         val ht = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
         ht.addView(label("KEYGLASS", 10f, SUB, true).apply { letterSpacing = 0.25f })
-        ht.addView(label(if (Mapper.typing) "Mode mengetik" else if (Mapper.active) "Pemeta aktif · ${Mapper.items.size} titik" else "Pemeta mati", 13f, FG, true))
+        ht.addView(label(if (Mapper.typing) "Mode mengetik" else if (Mapper.active) "Aktif · ${Mapper.items.size} titik" else "Pemeta mati", 12f, FG, true))
         head.addView(ht, LinearLayout.LayoutParams(0, -2, 1f))
         head.addView(btn("Tutup") { closeMenu() }.apply { setPadding(dp(12), dp(8), dp(12), dp(8)); textSize = 12f })
         col.addView(head)
 
-        val grid = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
         val tiles = listOf(
-            tile("Edit keymap") { openEditor() },
-            tile("Profil keymap") { openProfiles() },
-            tile("Pengaturan pemeta") { openSettings() },
-            tile("Mengetik", Mapper.typing) { Mapper.setTyping(!Mapper.typing); refreshBubble(); openMenu() },
-            tile("Koordinat sentuhan", Prefs.ptrLoc) {
+            tile("EDIT", "Edit keymap") { openEditor() },
+            tile("PROF", "Profil keymap") { openProfiles() },
+            tile("SET", "Pengaturan") { openSettings() },
+            tile("KET", "Mengetik", Mapper.typing) { Mapper.setTyping(!Mapper.typing); refreshBubble(); openMenu() },
+            tile("XY", "Koordinat", Prefs.ptrLoc) {
                 Prefs.ptrLoc = !Prefs.ptrLoc; Injector.sh("settings put system pointer_location ${if (Prefs.ptrLoc) 1 else 0}"); openMenu() },
-            tile("Tampilkan sentuhan", Prefs.showTouch) {
+            tile("TCH", "Sentuhan", Prefs.showTouch) {
                 Prefs.showTouch = !Prefs.showTouch; Injector.sh("settings put system show_touches ${if (Prefs.showTouch) 1 else 0}"); openMenu() },
-            tile(if (Prefs.shown) "Sembunyikan overlay" else "Tampilkan overlay", !Prefs.shown) { Prefs.shown = !Prefs.shown; refresh(); openMenu() },
-            tile("Tutorial") { openTutorial() },
-            tile("Macro", locked = true) {},
-            tile("Kembali ke aplikasi") {
+            tile("OVL", if (Prefs.shown) "Overlay tampil" else "Overlay sembunyi", Prefs.shown) { Prefs.shown = !Prefs.shown; refresh(); openMenu() },
+            tile("?", "Tutorial") { openTutorial() },
+            tile("MAC", "Macro", locked = true) {},
+            tile("APP", "Ke aplikasi") {
                 closeMenu()
                 ctx.startActivity(Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) },
-            tile("Matikan semua") { stopAll() }
+            tile("OFF", "Matikan") { stopAll() },
+            View(ctx)
         )
-        tiles.chunked(2).forEach { pair ->
+        val grid = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
+        val cell = dp(82)
+        tiles.chunked(3).forEach { tr ->
             val r = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
-            pair.forEachIndexed { i, t ->
-                r.addView(t, LinearLayout.LayoutParams(0, dp(78), 1f).apply { if (i == 0) marginEnd = dp(8) })
-            }
-            if (pair.size == 1) r.addView(View(ctx), LinearLayout.LayoutParams(0, dp(78), 1f))
+            tr.forEachIndexed { i, t -> r.addView(t, LinearLayout.LayoutParams(0, cell, 1f).apply { if (i < 2) marginEnd = dp(8) }) }
             grid.addView(r, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
         }
         col.addView(android.widget.ScrollView(ctx).apply { isVerticalScrollBarEnabled = false; addView(grid) },
@@ -222,6 +222,16 @@ class MapperUi(private val ctx: Context, private val type: Int,
                 override fun onStopTrackingTouch(s: SeekBar) { Prefs.mapR = s.progress + 6 }
             })
         }, 2)
+        val tv2 = label("Sensitivitas mouse  ${Prefs.mapSens}", 12f, SUB)
+        c.put(tv2, 14)
+        c.put(SeekBar(ctx).apply {
+            max = 19; progress = Prefs.mapSens - 1
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(s: SeekBar, p: Int, u: Boolean) { tv2.text = "Sensitivitas mouse  ${p + 1}" }
+                override fun onStartTrackingTouch(s: SeekBar) {}
+                override fun onStopTrackingTouch(s: SeekBar) { Prefs.mapSens = s.progress + 1 }
+            })
+        }, 2)
         c.put(btn("Tutup") { closePanel() }, 12)
         showPanel(c, 320)
     }
@@ -231,7 +241,8 @@ class MapperUi(private val ctx: Context, private val type: Int,
         c.put(label(
             "1. Masuk ke layar permainan, ketuk K lalu Editor.\n" +
             "2. \"+ Tap\": ketuk layar di tombol game, lalu tekan tombol keyboard.\n" +
-            "3. \"Joystick\": seret lingkaran ke joystick game (jalan dengan W A S D).\n" +
+            "3. \"Joystick\": seret lingkaran ke joystick game (W A S D). \"FPS Look\": taruh di area kamera game, mouse menggeser kamera.\n" +
+            "   Tombol mouse (klik kiri/kanan/tengah) dan scroll juga bisa dipasang: pilih titik, lalu tekan tombol mouse atau scroll.\n" +
             "4. Simpan. Tombol keyboard kini menyentuh layar di titik itu.\n" +
             "5. Konfigurasi: pakai template atau simpan profil sendiri.\n" +
             "6. Ketik: matikan pemetaan sementara agar bisa mengetik (chat).\n\n" +
@@ -288,6 +299,9 @@ class MapperUi(private val ctx: Context, private val type: Int,
     }
 
     // ---------- editor ----------
+    private var propBox: LinearLayout? = null
+    private var coordTv: TextView? = null
+
     private fun openEditor() {
         closeMenu()
         Mapper.pause(true)
@@ -297,10 +311,14 @@ class MapperUi(private val ctx: Context, private val type: Int,
         ev = v
         root.addView(v, FrameLayout.LayoutParams(-1, -1))
 
-        val bar = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), dp(10), dp(12), 0) }
-        val row = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_HORIZONTAL }
-        fun b(t: String, f: () -> Unit) = btn(t) { f() }.also {
-            row.addView(it, LinearLayout.LayoutParams(dp(84), -2).apply { marginStart = dp(3); marginEnd = dp(3) })
+        val bar = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL; setPadding(dp(12), dp(10), dp(12), 0) }
+        val row = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER
+            setPadding(dp(6), dp(6), dp(6), dp(6)); background = rounded(0xE6050505.toInt(), 14)
+        }
+        fun b(t: String, f: () -> Unit) {
+            row.addView(btn(t) { f() }.apply { textSize = 12f; setPadding(0, dp(11), 0, dp(11)) },
+                LinearLayout.LayoutParams(dp(76), -2).apply { marginStart = dp(3); marginEnd = dp(3) })
         }
         fun picker() {
             val pk = LinearLayout(ctx).apply {
@@ -309,29 +327,31 @@ class MapperUi(private val ctx: Context, private val type: Int,
             pk.addView(label("TAMBAH KOMPONEN", 10f, SUB, true).apply { letterSpacing = 0.2f })
             fun rowT(a: View, b2: View) {
                 val r = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
-                r.addView(a, LinearLayout.LayoutParams(dp(120), dp(80)).apply { marginEnd = dp(8) })
-                r.addView(b2, LinearLayout.LayoutParams(dp(120), dp(80)))
+                r.addView(a, LinearLayout.LayoutParams(dp(92), dp(92)).apply { marginEnd = dp(8) })
+                r.addView(b2, LinearLayout.LayoutParams(dp(92), dp(92)))
                 pk.addView(r, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(8) })
             }
-            val self = pk
-            rowT(tile("Tombol (tap)") { root.removeView(self); v.tool = 1; say("Ketuk layar di posisi tombol game.") },
-                 tile("Joystick") { root.removeView(self); v.addStick() })
-            rowT(tile("FPS Look", locked = true) {}, tile("Macro", locked = true) {})
+            rowT(tile("TAP", "Tombol") { root.removeView(pk); v.tool = 1; say("Ketuk layar di posisi tombol game.") },
+                 tile("JOY", "Joystick") { root.removeView(pk); v.addStick() })
+            rowT(tile("LOOK", "FPS Look") { root.removeView(pk); v.addLook() },
+                 tile("MAC", "Macro", locked = true) {})
             root.addView(pk, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
         }
         b("+ Tambah") { picker() }
-        b("Hapus") { v.deleteSel() }
-        b("Reset") { Mapper.items.clear(); v.sel = null; v.invalidate(); say("Semua titik dihapus.") }
+        b("Reset") { Mapper.items.clear(); v.sel = null; v.invalidate(); refreshProps(); say("Semua titik dihapus.") }
         b("Batal") { Mapper.applyJson(snap); closeEditor(save = false) }
         b("Simpan") { closeEditor() }
         bar.addView(row)
-        val h = label("", 12f, FG).apply {
+        val h = label("", 11.5f, FG).apply {
             gravity = Gravity.CENTER; setPadding(dp(12), dp(6), dp(12), dp(6)); background = rounded(0xCC000000.toInt(), 10)
         }
         hint = h
-        bar.addView(h, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(8); gravity = Gravity.CENTER_HORIZONTAL })
+        bar.addView(h, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(8) })
+        val pb = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
+        propBox = pb
+        bar.addView(pb, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(8) })
         root.addView(bar, FrameLayout.LayoutParams(-1, -2))
-        say("Ketuk titik untuk memilih, seret untuk memindah. + Tap untuk menambah.")
+        say("Ketuk titik untuk memilih, seret untuk memindah. + Tambah untuk komponen baru.")
 
         val p = lp(-1, -1, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
             WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS)
@@ -345,7 +365,7 @@ class MapperUi(private val ctx: Context, private val type: Int,
         val e = editor ?: return
         InputReader.remove(this)
         try { wm.removeView(e) } catch (_: Throwable) {}
-        editor = null; ev = null; hint = null
+        editor = null; ev = null; hint = null; propBox = null; coordTv = null
         if (save) Mapper.save()
         Mapper.pause(false)
         refreshBubble()
@@ -353,15 +373,86 @@ class MapperUi(private val ctx: Context, private val type: Int,
 
     private fun say(t: String) { hint?.text = t }
 
+    private fun curSize(s: Mapper.Item) = if (s.size > 0f) s.size else if (s.type == Mapper.STICK) Prefs.mapR / 100f else 0.22f
+
+    private fun arrow(t: String, f: () -> Unit) = btn(t) { f() }.apply { setPadding(0, dp(9), 0, dp(9)); textSize = 13f }
+
+    /** Panel properti (nama, hapus, ukuran, geser posisi) untuk titik terpilih. */
+    private fun refreshProps() {
+        val pb = propBox ?: return
+        val v = ev ?: return
+        pb.removeAllViews()
+        coordTv = null
+        val s = v.sel ?: return
+        val c = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL; setPadding(dp(14), dp(12), dp(14), dp(12)); background = rounded(0xEE050505.toInt(), 14)
+        }
+        val name = when (s.type) { Mapper.STICK -> "Joystick WASD"; Mapper.LOOK -> "FPS Look (mouse)"; else -> "Tombol ${short(s.key)}" }
+        val top = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        top.addView(label(name, 14f, FG, true), LinearLayout.LayoutParams(0, -2, 1f))
+        val ct = label("", 11f, SUB); coordTv = ct; top.addView(ct)
+        c.addView(top)
+        v.updateCoord()
+
+        val body = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        val left = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
+        left.addView(btn("Hapus") { v.deleteSel() }.apply { setPadding(dp(18), dp(9), dp(18), dp(9)); textSize = 12f },
+            LinearLayout.LayoutParams(-2, -2))
+        if (s.type != Mapper.TAP) {
+            val sr = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+            val sb = SeekBar(ctx).apply { max = 100; progress = (((curSize(s) - 0.06f) / 0.34f) * 100f).toInt().coerceIn(0, 100) }
+            fun setP(pv: Int) { sb.progress = pv.coerceIn(0, 100); s.size = 0.06f + sb.progress / 100f * 0.34f; v.invalidate() }
+            sb.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(x: SeekBar, p: Int, u: Boolean) { if (u) { s.size = 0.06f + p / 100f * 0.34f; v.invalidate() } }
+                override fun onStartTrackingTouch(x: SeekBar) {}
+                override fun onStopTrackingTouch(x: SeekBar) {}
+            })
+            sr.addView(arrow("−") { setP(sb.progress - 5) }, LinearLayout.LayoutParams(dp(44), -2))
+            sr.addView(sb, LinearLayout.LayoutParams(dp(130), -2))
+            sr.addView(arrow("+") { setP(sb.progress + 5) }, LinearLayout.LayoutParams(dp(44), -2))
+            left.addView(sr, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(8) })
+        } else {
+            left.addView(label("Tekan tombol keyboard / klik mouse / scroll untuk mengganti.", 11f, SUB),
+                LinearLayout.LayoutParams(dp(200), -2).apply { topMargin = dp(8) })
+        }
+        body.addView(left, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(18) })
+
+        // tombol geser posisi (1 px per ketukan)
+        val pad = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL }
+        fun cellRow(vararg x: View) {
+            val r = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
+            x.forEach { r.addView(it, LinearLayout.LayoutParams(dp(42), dp(38)).apply { margin(2) }) }
+            pad.addView(r)
+        }
+        cellRow(View(ctx), arrow("▲") { v.nudge(0, -1) }, View(ctx))
+        cellRow(arrow("◀") { v.nudge(-1, 0) }, View(ctx), arrow("▶") { v.nudge(1, 0) })
+        cellRow(View(ctx), arrow("▼") { v.nudge(0, 1) }, View(ctx))
+        body.addView(pad)
+        c.addView(body, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(10) })
+        pb.addView(c)
+    }
+
+    private fun LinearLayout.LayoutParams.margin(d: Int) { setMargins(dp(d), dp(d), dp(d), dp(d)) }
+
+    private val MOUSE = setOf("BTN_LEFT", "BTN_RIGHT", "BTN_MIDDLE", "BTN_SIDE", "BTN_EXTRA")
+
     override fun onKey(name: String, down: Boolean) {
         val v = ev ?: return
         val s = v.sel ?: return
-        if (!down || s.stick || !name.startsWith("KEY_")) return
+        if (!down || s.type != Mapper.TAP || !(name.startsWith("KEY_") || name in MOUSE)) return
         s.key = name
         say("Titik ini: ${short(name)}. Seret untuk memindah.")
-        v.invalidate()
+        refreshProps(); v.invalidate()
     }
-    override fun onRel(dx: Int, dy: Int, wheel: Int) {}
+
+    override fun onRel(dx: Int, dy: Int, wheel: Int) {
+        val v = ev ?: return
+        val s = v.sel ?: return
+        if (wheel == 0 || s.type != Mapper.TAP) return
+        s.key = if (wheel > 0) "WHEEL_UP" else "WHEEL_DOWN"
+        say("Titik ini: ${short(s.key)}.")
+        refreshProps(); v.invalidate()
+    }
 
     private fun short(k: String) = when (val n = k.removePrefix("KEY_")) {
         "" -> "?"
@@ -370,6 +461,13 @@ class MapperUi(private val ctx: Context, private val type: Int,
         "LEFTALT", "RIGHTALT" -> "ALT"
         "CAPSLOCK" -> "CAPS"
         "SPACE" -> "SPC"
+        "BTN_LEFT" -> "M1"
+        "BTN_RIGHT" -> "M2"
+        "BTN_MIDDLE" -> "M3"
+        "BTN_SIDE" -> "M4"
+        "BTN_EXTRA" -> "M5"
+        "WHEEL_UP" -> "SCR+"
+        "WHEEL_DOWN" -> "SCR-"
         else -> n
     }
 
@@ -379,21 +477,37 @@ class MapperUi(private val ctx: Context, private val type: Int,
         private var drag = false
         private val p = Paint(Paint.ANTI_ALIAS_FLAG)
         private val loc = IntArray(2)
+        private val dash = android.graphics.DashPathEffect(floatArrayOf(dp(8).toFloat(), dp(6).toFloat()), 0f)
 
         private fun scr() = Mapper.screen(ctx)
 
-        fun addStick() {
-            var s = Mapper.items.firstOrNull { it.stick }
-            if (s == null) { s = Mapper.Item(true, "WASD", 0.18f, 0.70f); Mapper.items.add(s) }
+        private fun place(t: Int, x: Float, y: Float) {
+            var s = Mapper.items.firstOrNull { it.type == t }
+            if (s == null) { s = Mapper.Item(t, if (t == Mapper.STICK) "WASD" else "MOUSE", x, y); Mapper.items.add(s) }
             sel = s; tool = 0
-            say("Joystick (W A S D). Seret lingkaran ke joystick game.")
-            invalidate()
+            say(if (t == Mapper.STICK) "Joystick (W A S D). Seret ke joystick game." else "FPS Look: taruh di area kamera game. Mouse menggeser kamera.")
+            refreshProps(); invalidate()
         }
+        fun addStick() = place(Mapper.STICK, 0.18f, 0.70f)
+        fun addLook() = place(Mapper.LOOK, 0.70f, 0.40f)
 
         fun deleteSel() {
             val s = sel ?: return
-            Mapper.items.remove(s); sel = null; invalidate()
+            Mapper.items.remove(s); sel = null; invalidate(); refreshProps()
             say("Titik dihapus.")
+        }
+
+        fun nudge(dx: Int, dy: Int) {
+            val s = sel ?: return
+            val (sw, sh) = scr()
+            s.x = (s.x + dx / sw.toFloat()).coerceIn(0f, 1f); s.y = (s.y + dy / sh.toFloat()).coerceIn(0f, 1f)
+            updateCoord(); invalidate()
+        }
+
+        fun updateCoord() {
+            val s = sel ?: return
+            val (sw, sh) = scr()
+            coordTv?.text = "${(s.x * sw).toInt()}, ${(s.y * sh).toInt()}"
         }
 
         override fun onDraw(c: Canvas) {
@@ -404,12 +518,19 @@ class MapperUi(private val ctx: Context, private val type: Int,
             for (m in Mapper.items) {
                 val cx = m.x * sw - loc[0]; val cy = m.y * sh - loc[1]
                 val isSel = m === sel
-                if (m.stick) {
-                    val r = Prefs.mapR / 100f * sh
+                if (isSel) {   // garis bantu
+                    p.style = Paint.Style.STROKE; p.strokeWidth = dp(1).toFloat(); p.color = 0x88FFFFFF.toInt(); p.pathEffect = dash
+                    c.drawLine(cx, 0f, cx, height.toFloat(), p); c.drawLine(0f, cy, width.toFloat(), cy, p)
+                    p.pathEffect = null
+                }
+                if (m.type != Mapper.TAP) {
+                    val r = Mapper.radius(m, sh.toFloat())
                     p.style = Paint.Style.FILL; p.color = 0x22FFFFFF; c.drawCircle(cx, cy, r, p)
-                    p.style = Paint.Style.STROKE; p.strokeWidth = dp(if (isSel) 3 else 2).toFloat(); p.color = FG; c.drawCircle(cx, cy, r, p)
-                    p.style = Paint.Style.FILL; p.color = FG; p.textSize = dp(14).toFloat(); p.typeface = Typeface.DEFAULT_BOLD
-                    c.drawText("W A S D", cx, cy + dp(5), p)
+                    p.style = Paint.Style.STROKE; p.strokeWidth = dp(if (isSel) 3 else 2).toFloat(); p.color = FG
+                    if (m.look) p.pathEffect = dash
+                    c.drawCircle(cx, cy, r, p); p.pathEffect = null
+                    p.style = Paint.Style.FILL; p.color = FG; p.textSize = dp(13).toFloat(); p.typeface = Typeface.DEFAULT_BOLD
+                    c.drawText(if (m.look) "FPS LOOK" else "W A S D", cx, cy + dp(5), p)
                 } else {
                     val r = dp(26).toFloat()
                     p.style = Paint.Style.FILL; p.color = 0xE6000000.toInt(); c.drawCircle(cx, cy, r, p)
@@ -424,7 +545,7 @@ class MapperUi(private val ctx: Context, private val type: Int,
         private fun hit(m: Mapper.Item, x: Float, y: Float): Boolean {
             val (sw, sh) = scr()
             val cx = m.x * sw - loc[0]; val cy = m.y * sh - loc[1]
-            val r = if (m.stick) Prefs.mapR / 100f * sh else dp(30).toFloat()
+            val r = if (m.type != Mapper.TAP) Mapper.radius(m, sh.toFloat()) else dp(30).toFloat()
             return hypot(x - cx, y - cy) <= r
         }
 
@@ -433,19 +554,25 @@ class MapperUi(private val ctx: Context, private val type: Int,
             val (sw, sh) = scr()
             when (e.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
-                    val h = Mapper.items.lastOrNull { hit(it, e.x, e.y) }
+                    val h = Mapper.items.lastOrNull { it.type == Mapper.TAP && hit(it, e.x, e.y) }
+                        ?: (if (tool != 1) Mapper.items.lastOrNull { it.type != Mapper.TAP && hit(it, e.x, e.y) } else null)
                     if (h != null) {
                         sel = h; drag = true; tool = 0
-                        say(if (h.stick) "Joystick (W A S D). Seret untuk memindah." else "Titik ${short(h.key)}. Tekan tombol keyboard untuk mengganti.")
+                        say(when (h.type) {
+                            Mapper.STICK -> "Joystick (W A S D). Seret untuk memindah."
+                            Mapper.LOOK -> "FPS Look. Seret untuk memindah."
+                            else -> "Titik ${short(h.key)}. Tekan tombol keyboard / klik mouse / scroll untuk mengganti."
+                        })
                     } else if (tool == 1 && Mapper.items.size < 25) {
-                        val m = Mapper.Item(false, "", (e.x + loc[0]) / sw, (e.y + loc[1]) / sh)
+                        val m = Mapper.Item(Mapper.TAP, "", (e.x + loc[0]) / sw, (e.y + loc[1]) / sh)
                         Mapper.items.add(m); sel = m; drag = true; tool = 0
-                        say("Sekarang tekan tombol keyboard untuk titik ini.")
+                        say("Sekarang tekan tombol keyboard, klik mouse, atau scroll untuk titik ini.")
                     } else sel = null
-                    invalidate()
+                    refreshProps(); invalidate()
                 }
                 MotionEvent.ACTION_MOVE -> if (drag) sel?.let {
-                    it.x = ((e.x + loc[0]) / sw).coerceIn(0f, 1f); it.y = ((e.y + loc[1]) / sh).coerceIn(0f, 1f); invalidate()
+                    it.x = ((e.x + loc[0]) / sw).coerceIn(0f, 1f); it.y = ((e.y + loc[1]) / sh).coerceIn(0f, 1f)
+                    updateCoord(); invalidate()
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> drag = false
             }

@@ -28,6 +28,7 @@ object Prefs {
     var profJson: String get() = sp.getString("prof", "") ?: ""; set(v) = sp.edit().putString("prof", v).apply()
     var ptrLoc: Boolean get() = sp.getBoolean("ptr", false); set(v) = sp.edit().putBoolean("ptr", v).apply()
     var showTouch: Boolean get() = sp.getBoolean("tch", false); set(v) = sp.edit().putBoolean("tch", v).apply()
+    var mapSens: Int get() = sp.getInt("mapsens", 8); set(v) = sp.edit().putInt("mapsens", v).apply()   // sensitivitas mouse 1..20
     fun loadSkin(c: Context): android.graphics.Bitmap? =
         try { android.graphics.BitmapFactory.decodeFile(java.io.File(c.filesDir, "skin.png").path) } catch (_: Throwable) { null }
     fun scale(): Float = 0.5f + size / 100f * 1.2f   // 0.5x .. 1.7x
