@@ -53,9 +53,18 @@ class OverlayController(private val ctx: Context, private val type: Int) : Input
         v.alpha = Prefs.opacity / 100f
         v.visibility = if (Prefs.shown) View.VISIBLE else View.GONE
         if (Prefs.mapOn) {
-            if (mapper == null) mapper = MapperUi(ctx, type)
+            if (mapper == null) mapper = MapperUi(ctx, type, { apply() }, { stopAll() })
             mapper!!.show()
         } else { mapper?.hide(); mapper = null }
+    }
+
+    private fun stopAll() {
+        Prefs.on = false; Prefs.mapOn = false
+        android.os.Handler(android.os.Looper.getMainLooper()).post {
+            val c = ctx
+            if (c is KeyGlassA11y) c.hide()
+            else c.startService(android.content.Intent(c, OverlayService::class.java).setAction(OverlayService.STOP))
+        }
     }
 
     fun destroy() {

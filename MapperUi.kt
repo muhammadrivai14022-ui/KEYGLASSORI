@@ -1,6 +1,7 @@
 package id.keyglass.overlay
 
 import android.content.Context
+import android.content.Intent
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -20,7 +21,8 @@ import kotlin.math.abs
 import kotlin.math.hypot
 
 /** Tombol bulat "K" + menu (Editor, Konfigurasi, Tutorial, Kembali) + editor titik. */
-class MapperUi(private val ctx: Context, private val type: Int) : InputReader.Listener {
+class MapperUi(private val ctx: Context, private val type: Int,
+               private val refresh: () -> Unit, private val stopAll: () -> Unit) : InputReader.Listener {
     private val wm = ctx.getSystemService(Context.WINDOW_SERVICE) as WindowManager
     private val dens = ctx.resources.displayMetrics.density
     private fun dp(v: Int) = (v * dens).toInt()
@@ -124,22 +126,63 @@ class MapperUi(private val ctx: Context, private val type: Int) : InputReader.Li
         setOnClickListener { f() }
     }
 
+    private fun tile(t: String, active: Boolean = false, locked: Boolean = false, f: () -> Unit) = TextView(ctx).apply {
+        text = if (locked) "$t\nsegera" else t; textSize = 12.5f; gravity = Gravity.CENTER
+        setPadding(dp(8), dp(8), dp(8), dp(8))
+        background = if (active) rounded(FG, 12, false) else rounded(CHIP, 12)
+        setTextColor(if (active) Color.BLACK else if (locked) SUB else FG)
+        if (active) typeface = Typeface.DEFAULT_BOLD
+        if (!locked) setOnClickListener { f() }
+    }
+
     private fun openMenu() {
         closeMenu()
-        val bar = LinearLayout(ctx).apply {
-            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(8), dp(6), dp(8), dp(6)); background = rounded(BG, 14)
+        val col = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14), dp(14), dp(14), dp(14))
+            background = GradientDrawable().apply { setColor(0xF2050505.toInt()); setStroke(dp(1), LINE) }
         }
-        bar.addView(barItem("Konfigurasi") { openProfiles() })
-        bar.addView(barItem("Editor") { openEditor() })
-        bar.addView(barItem("Pengaturan") { openSettings() })
-        bar.addView(barItem("Ketik", Mapper.typing) { Mapper.setTyping(!Mapper.typing); refreshBubble(); openMenu() })
-        bar.addView(barItem("Tutorial") { openTutorial() })
-        bar.addView(barItem("Kembali") { closeMenu() })
-        val p = lp(-2, -2, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS)
-        p.gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL; p.y = dp(8)
-        menu = bar
-        wm.addView(bar, p)
+        val head = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        val ht = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
+        ht.addView(label("KEYGLASS", 10f, SUB, true).apply { letterSpacing = 0.25f })
+        ht.addView(label(if (Mapper.typing) "Mode mengetik" else if (Mapper.active) "Pemeta aktif · ${Mapper.items.size} titik" else "Pemeta mati", 13f, FG, true))
+        head.addView(ht, LinearLayout.LayoutParams(0, -2, 1f))
+        head.addView(btn("Tutup") { closeMenu() }.apply { setPadding(dp(12), dp(8), dp(12), dp(8)); textSize = 12f })
+        col.addView(head)
+
+        val grid = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
+        val tiles = listOf(
+            tile("Edit keymap") { openEditor() },
+            tile("Profil keymap") { openProfiles() },
+            tile("Pengaturan pemeta") { openSettings() },
+            tile("Mengetik", Mapper.typing) { Mapper.setTyping(!Mapper.typing); refreshBubble(); openMenu() },
+            tile("Koordinat sentuhan", Prefs.ptrLoc) {
+                Prefs.ptrLoc = !Prefs.ptrLoc; Injector.sh("settings put system pointer_location ${if (Prefs.ptrLoc) 1 else 0}"); openMenu() },
+            tile("Tampilkan sentuhan", Prefs.showTouch) {
+                Prefs.showTouch = !Prefs.showTouch; Injector.sh("settings put system show_touches ${if (Prefs.showTouch) 1 else 0}"); openMenu() },
+            tile(if (Prefs.shown) "Sembunyikan overlay" else "Tampilkan overlay", !Prefs.shown) { Prefs.shown = !Prefs.shown; refresh(); openMenu() },
+            tile("Tutorial") { openTutorial() },
+            tile("Macro", locked = true) {},
+            tile("Kembali ke aplikasi") {
+                closeMenu()
+                ctx.startActivity(Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) },
+            tile("Matikan semua") { stopAll() }
+        )
+        tiles.chunked(2).forEach { pair ->
+            val r = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
+            pair.forEachIndexed { i, t ->
+                r.addView(t, LinearLayout.LayoutParams(0, dp(78), 1f).apply { if (i == 0) marginEnd = dp(8) })
+            }
+            if (pair.size == 1) r.addView(View(ctx), LinearLayout.LayoutParams(0, dp(78), 1f))
+            grid.addView(r, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+        }
+        col.addView(android.widget.ScrollView(ctx).apply { isVerticalScrollBarEnabled = false; addView(grid) },
+            LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = dp(6) })
+
+        val p = lp(dp(290), -1, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS)
+        p.gravity = Gravity.TOP or Gravity.END
+        menu = col
+        wm.addView(col, p)
     }
 
     private fun card(title: String): LinearLayout {
@@ -259,11 +302,27 @@ class MapperUi(private val ctx: Context, private val type: Int) : InputReader.Li
         fun b(t: String, f: () -> Unit) = btn(t) { f() }.also {
             row.addView(it, LinearLayout.LayoutParams(dp(84), -2).apply { marginStart = dp(3); marginEnd = dp(3) })
         }
-        b("Keluar") { Mapper.applyJson(snap); closeEditor(save = false) }
-        b("+ Tap") { v.tool = 1; say("Ketuk layar di posisi tombol game.") }
-        b("Joystick") { v.addStick() }
+        fun picker() {
+            val pk = LinearLayout(ctx).apply {
+                orientation = LinearLayout.VERTICAL; setPadding(dp(14), dp(14), dp(14), dp(14)); background = rounded(BG, 16)
+            }
+            pk.addView(label("TAMBAH KOMPONEN", 10f, SUB, true).apply { letterSpacing = 0.2f })
+            fun rowT(a: View, b2: View) {
+                val r = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
+                r.addView(a, LinearLayout.LayoutParams(dp(120), dp(80)).apply { marginEnd = dp(8) })
+                r.addView(b2, LinearLayout.LayoutParams(dp(120), dp(80)))
+                pk.addView(r, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(8) })
+            }
+            val self = pk
+            rowT(tile("Tombol (tap)") { root.removeView(self); v.tool = 1; say("Ketuk layar di posisi tombol game.") },
+                 tile("Joystick") { root.removeView(self); v.addStick() })
+            rowT(tile("FPS Look", locked = true) {}, tile("Macro", locked = true) {})
+            root.addView(pk, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
+        }
+        b("+ Tambah") { picker() }
         b("Hapus") { v.deleteSel() }
         b("Reset") { Mapper.items.clear(); v.sel = null; v.invalidate(); say("Semua titik dihapus.") }
+        b("Batal") { Mapper.applyJson(snap); closeEditor(save = false) }
         b("Simpan") { closeEditor() }
         bar.addView(row)
         val h = label("", 12f, FG).apply {

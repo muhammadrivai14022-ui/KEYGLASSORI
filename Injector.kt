@@ -48,6 +48,18 @@ object Injector {
         }
     }
 
+    /** Menjalankan perintah shell sekali jalan lewat Shizuku (mis. settings put ...). */
+    fun sh(cmd: String) {
+        thread(isDaemon = true) {
+            try {
+                val m = Shizuku::class.java.getDeclaredMethod(
+                    "newProcess", Array<String>::class.java, Array<String>::class.java, String::class.java)
+                m.isAccessible = true
+                (m.invoke(null, arrayOf("sh", "-c", cmd), null, null) as Process).waitFor()
+            } catch (e: Throwable) { error = e.cause?.message ?: e.message }
+        }
+    }
+
     fun stop() {
         out = null
         try { proc?.destroy() } catch (_: Throwable) {}

@@ -61,6 +61,11 @@ class MainActivity : Activity(), InputReader.Listener {
     private lateinit var bUnlock: TextView
     private lateinit var tvMap: TextView
     private lateinit var gamesBox: LinearLayout
+    private lateinit var cur: LinearLayout
+    private lateinit var pages: Array<LinearLayout>
+    private lateinit var sv: ScrollView
+    private lateinit var tvChips: TextView
+    private val navBtns = ArrayList<TextView>()
     private lateinit var bMapOn: TextView
     private lateinit var bMapOff: TextView
     private val themeBtns = ArrayList<TextView>()
@@ -94,7 +99,7 @@ class MainActivity : Activity(), InputReader.Listener {
             setPadding(dp(18), dp(16), dp(18), dp(18))
             background = rounded(CARD, 16)
         }
-        root.addView(c, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(12) })
+        cur.addView(c, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(12) })
         c.addView(caps(title))
         enterViews.add(c)
         return c
@@ -150,7 +155,7 @@ class MainActivity : Activity(), InputReader.Listener {
         super.onCreate(b)
         Prefs.init(this); ClickSound.init(applicationContext)
         window.statusBarColor = BG; window.navigationBarColor = BG
-        val sv = ScrollView(this).apply { setBackgroundColor(BG); isVerticalScrollBarEnabled = false }
+        sv = ScrollView(this).apply { setBackgroundColor(BG); isVerticalScrollBarEnabled = false }
         root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(18), dp(48), dp(18), dp(32)) }
         sv.addView(root)
 
@@ -159,8 +164,11 @@ class MainActivity : Activity(), InputReader.Listener {
         root.addView(title)
         root.addView(label("Input overlay untuk keyboard dan mouse", 13f, SUB))
         enterViews.add(title)
+        pages = Array(3) { LinearLayout(this).apply { orientation = LinearLayout.VERTICAL } }
+        pages.forEach { root.addView(it, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT)) }
 
         // --- Input
+        cur = pages[2]
         val c1 = card("Sumber input")
         val srow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         dot = View(this).apply { background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(FG) }; alpha = 0.3f }
@@ -174,6 +182,7 @@ class MainActivity : Activity(), InputReader.Listener {
             btn("Berhenti") { wantRead = false; InputReader.stop() })
 
         // --- Preview
+        cur = pages[1]
         val c2 = card("Pratinjau")
         preview = KeyboardView(this).apply { skin = Prefs.loadSkin(this@MainActivity); theme = Prefs.theme }
         c2.addView(preview, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(12) })
@@ -225,6 +234,7 @@ class MainActivity : Activity(), InputReader.Listener {
             LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(14) })
 
         // --- Pemeta
+        cur = pages[2]
         val c4 = card("Pemeta tombol")
         tvMap = label("-", 13f, SUB).also { c4.addView(it, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(8) }) }
         bMapOn = btn("Nyalakan pemeta") { mapToggle(true) }
@@ -234,10 +244,22 @@ class MainActivity : Activity(), InputReader.Listener {
             LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(14) })
 
         // --- Permainan saya
-        val c5 = card("Permainan saya")
+        val c6 = card("Pengaturan tambahan")
+        c6.addView(label("Jalan pintas Opsi pengembang (butuh Shizuku).", 12f, SUB), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(8) })
+        c6.addView(label("Koordinat sentuhan", 13f, FG, true), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(12) })
+        rowOf(c6, btn("Nyala") { Prefs.ptrLoc = true; Injector.sh("settings put system pointer_location 1") },
+            btn("Mati") { Prefs.ptrLoc = false; Injector.sh("settings put system pointer_location 0") })
+        c6.addView(label("Tampilkan sentuhan", 13f, FG, true), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(12) })
+        rowOf(c6, btn("Nyala") { Prefs.showTouch = true; Injector.sh("settings put system show_touches 1") },
+            btn("Mati") { Prefs.showTouch = false; Injector.sh("settings put system show_touches 0") })
+
+        cur = pages[0]
+        val c5 = card("Mulai Game")
         gamesBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         c5.addView(gamesBox, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         rowOf(c5, btn("+ Tambah game") { pickGame() })
+        tvChips = label("-", 12f, SUB)
+        c5.addView(tvChips, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(8) })
         c5.addView(label("Luncurkan game dari sini: overlay dan pemeta ikut menyala otomatis.", 12f, SUB),
             LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(14) })
         buildGames()
@@ -245,7 +267,11 @@ class MainActivity : Activity(), InputReader.Listener {
         refreshChips()
 
         frame = FrameLayout(this)
-        frame.addView(sv, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        val shell = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        shell.addView(sv, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
+        shell.addView(buildNav(), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        frame.addView(shell, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        showTab(0)
         setContentView(frame)
 
         if (b == null) {
@@ -370,6 +396,31 @@ class MainActivity : Activity(), InputReader.Listener {
     private fun appLabel(pkg: String): String =
         try { packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)).toString() } catch (_: Throwable) { pkg }
 
+    private fun buildNav(): View {
+        val nav = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setBackgroundColor(CARD) }
+        listOf("Mulai Game", "Overlay", "Pengaturan").forEachIndexed { i, t ->
+            val b = TextView(this).apply {
+                text = t; textSize = 13f; gravity = Gravity.CENTER; setPadding(0, dp(16), 0, dp(16))
+                setOnClickListener { showTab(i) }
+            }
+            navBtns.add(b); nav.addView(b, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        }
+        val wrap = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        wrap.addView(View(this).apply { setBackgroundColor(LINE) }, LinearLayout.LayoutParams(MATCH_PARENT, dp(1)))
+        wrap.addView(nav)
+        return wrap
+    }
+
+    private fun showTab(i: Int) {
+        pages.forEachIndexed { k, p -> p.visibility = if (k == i) View.VISIBLE else View.GONE }
+        navBtns.forEachIndexed { k, b ->
+            b.setTextColor(if (k == i) Color.BLACK else FG)
+            b.background = if (k == i) rounded(FG, 0, false) else null
+            b.typeface = if (k == i) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+        }
+        sv.scrollTo(0, 0)
+    }
+
     private fun buildGames() {
         gamesBox.removeAllViews()
         val l = gameList()
@@ -378,19 +429,29 @@ class MainActivity : Activity(), InputReader.Listener {
                 LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(10) })
             return
         }
+        val hs = android.widget.HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         for (pkg in l) {
-            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+            val tile = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL
+                setPadding(dp(14), dp(16), dp(14), dp(12)); background = rounded(CHIP, 16)
+            }
             val icon = android.widget.ImageView(this).apply {
                 try { setImageDrawable(packageManager.getApplicationIcon(pkg)) } catch (_: Throwable) {}
             }
-            row.addView(icon, LinearLayout.LayoutParams(dp(40), dp(40)).apply { marginEnd = dp(12) })
-            row.addView(label(appLabel(pkg), 15f, FG, true), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
-            row.addView(btn("Hapus") { l.remove(pkg); Prefs.games = l.joinToString("|"); buildGames() }.apply { textSize = 12f },
-                LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginEnd = dp(8) })
-            row.addView(btn("Luncurkan") { launchGame(pkg) }.also { style(it, true) },
-                LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
-            gamesBox.addView(row, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(10) })
+            tile.addView(icon, LinearLayout.LayoutParams(dp(64), dp(64)))
+            tile.addView(label(appLabel(pkg), 14f, FG, true).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END; gravity = Gravity.CENTER },
+                LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(10) })
+            tile.addView(btn("Mulai Game") { launchGame(pkg) }.also { style(it, true) },
+                LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(12) })
+            tile.addView(label("Hapus", 12f, SUB).apply {
+                gravity = Gravity.CENTER; setPadding(0, dp(10), 0, dp(2))
+                setOnClickListener { l.remove(pkg); Prefs.games = l.joinToString("|"); buildGames() }
+            }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+            row.addView(tile, LinearLayout.LayoutParams(dp(150), WRAP_CONTENT).apply { marginEnd = dp(10) })
         }
+        hs.addView(row)
+        gamesBox.addView(hs, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(12) })
     }
 
     private fun pickGame() {
@@ -457,6 +518,9 @@ class MainActivity : Activity(), InputReader.Listener {
         style(bOn, Prefs.on); style(bOff, !Prefs.on)
         style(bShow, Prefs.shown); style(bHide, !Prefs.shown)
         style(bLock, Prefs.locked); style(bUnlock, !Prefs.locked)
+        tvChips.text = "Shizuku: " + (if (shizukuReady() && shizukuGranted()) "siap" else "belum") +
+            "   ·   Input: " + (if (InputReader.running) "aktif" else "mati") +
+            "   ·   Pemeta: " + (if (Prefs.mapOn) "nyala" else "mati")
         style(bMapOn, Prefs.mapOn); style(bMapOff, !Prefs.mapOn)
         tvMap.text = when {
             !Prefs.mapOn -> "Pemeta mati."
