@@ -1,6 +1,7 @@
 package id.keyglass.overlay
 
 import android.content.Context
+import android.os.Build
 import android.graphics.PixelFormat
 import android.view.Gravity
 import android.view.MotionEvent
@@ -25,6 +26,7 @@ class OverlayController(private val ctx: Context, private val type: Int) : Input
         var v = view
         if (v == null) {
             v = KeyboardView(ctx)
+            if (Build.VERSION.SDK_INT >= 24) v.pointerIcon = android.view.PointerIcon.getSystemIcon(ctx, android.view.PointerIcon.TYPE_NULL)
             val params = WindowManager.LayoutParams(w, h, type, flags, PixelFormat.TRANSLUCENT)
             params.gravity = Gravity.TOP or Gravity.START
             params.x = Prefs.x; params.y = Prefs.y

@@ -36,6 +36,41 @@ class MapperUi(private val ctx: Context, private val type: Int,
     private var editor: FrameLayout? = null
     private var ev: EditorView? = null
     private var hint: TextView? = null
+    private var cursorWin: View? = null
+
+    /** Kursor virtual: jendela tak tersentuh, hanya menggambar panah saat mode kursor. */
+    private inner class CursorView : View(ctx) {
+        private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val path = android.graphics.Path()
+        private val loc = IntArray(2)
+        override fun onDraw(c: Canvas) {
+            if (!Mapper.cursorMode) return
+            getLocationOnScreen(loc)
+            val x = Mapper.cx - loc[0]; val y = Mapper.cy - loc[1]
+            val s = dens
+            path.reset()
+            path.moveTo(x, y); path.lineTo(x, y + 20 * s); path.lineTo(x + 5 * s, y + 15 * s)
+            path.lineTo(x + 9 * s, y + 24 * s); path.lineTo(x + 12 * s, y + 22.5f * s)
+            path.lineTo(x + 8 * s, y + 14 * s); path.lineTo(x + 15 * s, y + 14 * s); path.close()
+            p.style = Paint.Style.FILL; p.color = Color.WHITE; c.drawPath(path, p)
+            p.style = Paint.Style.STROKE; p.strokeWidth = 1.5f * s; p.color = Color.BLACK; c.drawPath(path, p)
+        }
+    }
+
+    private fun syncCursorWin() {
+        val want = Mapper.active
+        if (want && cursorWin == null) {
+            val v = CursorView()
+            val p = lp(-1, -1, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS)
+            if (Build.VERSION.SDK_INT >= 28) p.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            cursorWin = v; wm.addView(v, p)
+            Mapper.onCursor = { v.invalidate() }
+        } else if (!want && cursorWin != null) {
+            Mapper.onCursor = null
+            cursorWin?.let { try { wm.removeView(it) } catch (_: Throwable) {} }; cursorWin = null
+        }
+    }
 
     private fun lp(w: Int, h: Int, flags: Int) =
         WindowManager.LayoutParams(w, h, type, flags, PixelFormat.TRANSLUCENT).apply { gravity = Gravity.TOP or Gravity.START }
@@ -62,11 +97,13 @@ class MapperUi(private val ctx: Context, private val type: Int,
         Mapper.ensure(ctx)
         if (Prefs.mapRun) Mapper.start(ctx) else Mapper.stop()
         if (bubble == null) addBubble()
+        syncCursorWin()
         refreshBubble()
     }
 
     fun hide() {
         closeEditor(); closeMenu()
+        Mapper.stop(); syncCursorWin()
         bubble?.let { try { wm.removeView(it) } catch (_: Throwable) {} }
         bubble = null
         Mapper.stop()
@@ -162,18 +199,18 @@ class MapperUi(private val ctx: Context, private val type: Int,
                 Prefs.showTouch = !Prefs.showTouch; Injector.sh("settings put system show_touches ${if (Prefs.showTouch) 1 else 0}"); openMenu() },
             tile("OVL", if (Prefs.shown) "Overlay tampil" else "Overlay sembunyi", Prefs.shown) { Prefs.shown = !Prefs.shown; refresh(); openMenu() },
             tile("?", "Tutorial") { openTutorial() },
-            tile("MAC", "Macro", locked = true) {},
+            tile("CUR", "Kursor bebas", Mapper.freeLocked) { Mapper.toggleFree(); openMenu() },
             tile("APP", "Ke aplikasi") {
                 closeMenu()
                 ctx.startActivity(Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) },
-            tile("OFF", "Matikan") { stopAll() },
-            View(ctx)
+            tile("OFF", "Matikan") { stopAll() }
         )
         val grid = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
         val cell = dp(82)
         tiles.chunked(3).forEach { tr ->
             val r = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
             tr.forEachIndexed { i, t -> r.addView(t, LinearLayout.LayoutParams(0, cell, 1f).apply { if (i < 2) marginEnd = dp(8) }) }
+            repeat(3 - tr.size) { r.addView(View(ctx), LinearLayout.LayoutParams(0, cell, 1f)) }
             grid.addView(r, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
         }
         col.addView(android.widget.ScrollView(ctx).apply { isVerticalScrollBarEnabled = false; addView(grid) },
@@ -207,9 +244,9 @@ class MapperUi(private val ctx: Context, private val type: Int,
     private fun openSettings() {
         val c = card("PENGATURAN")
         val r = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
-        r.addView(btn("Pemetaan nyala", Prefs.mapRun) { Prefs.mapRun = true; Mapper.start(ctx); refreshBubble(); openSettings() },
+        r.addView(btn("Pemetaan nyala", Prefs.mapRun) { Prefs.mapRun = true; Mapper.start(ctx); syncCursorWin(); refreshBubble(); openSettings() },
             LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dp(8) })
-        r.addView(btn("Mati", !Prefs.mapRun) { Prefs.mapRun = false; Mapper.stop(); refreshBubble(); openSettings() },
+        r.addView(btn("Mati", !Prefs.mapRun) { Prefs.mapRun = false; Mapper.stop(); syncCursorWin(); refreshBubble(); openSettings() },
             LinearLayout.LayoutParams(0, -2, 1f))
         c.put(r, 12)
         val tv = label("Radius joystick  ${Prefs.mapR}%", 12f, SUB)
@@ -232,6 +269,13 @@ class MapperUi(private val ctx: Context, private val type: Int,
                 override fun onStopTrackingTouch(s: SeekBar) { Prefs.mapSens = s.progress + 1 }
             })
         }, 2)
+        c.put(label("Kursor asli diperlambat saat memetakan (hemat gangguan)", 12f, SUB), 14)
+        val r3 = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
+        r3.addView(btn("Ya", Prefs.mapSlow) { Prefs.mapSlow = true; if (Mapper.active) Injector.sh("settings put system pointer_speed -7"); openSettings() },
+            LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dp(8) })
+        r3.addView(btn("Tidak", !Prefs.mapSlow) { Prefs.mapSlow = false; Injector.sh("settings put system pointer_speed 0"); openSettings() },
+            LinearLayout.LayoutParams(0, -2, 1f))
+        c.put(r3, 6)
         c.put(btn("Tutup") { closePanel() }, 12)
         showPanel(c, 320)
     }
@@ -243,6 +287,7 @@ class MapperUi(private val ctx: Context, private val type: Int,
             "2. \"+ Tap\": ketuk layar di tombol game, lalu tekan tombol keyboard.\n" +
             "3. \"Joystick\": seret lingkaran ke joystick game (W A S D). \"FPS Look\": taruh di area kamera game, mouse menggeser kamera.\n" +
             "   Tombol mouse (klik kiri/kanan/tengah) dan scroll juga bisa dipasang: pilih titik, lalu tekan tombol mouse atau scroll.\n" +
+            "   Kursor bebas: tahan ALT (atau tombol Kursor di menu) untuk memakai kursor virtual; klik kiri = sentuh di posisi kursor.\n" +
             "4. Simpan. Tombol keyboard kini menyentuh layar di titik itu.\n" +
             "5. Konfigurasi: pakai template atau simpan profil sendiri.\n" +
             "6. Ketik: matikan pemetaan sementara agar bisa mengetik (chat).\n\n" +
@@ -373,7 +418,7 @@ class MapperUi(private val ctx: Context, private val type: Int,
 
     private fun say(t: String) { hint?.text = t }
 
-    private fun curSize(s: Mapper.Item) = if (s.size > 0f) s.size else if (s.type == Mapper.STICK) Prefs.mapR / 100f else 0.22f
+    private fun curSize(s: Mapper.Item) = if (s.size > 0f) s.size else if (s.type == Mapper.STICK) Prefs.mapR / 100f else 0.30f
 
     private fun arrow(t: String, f: () -> Unit) = btn(t) { f() }.apply { setPadding(0, dp(9), 0, dp(9)); textSize = 13f }
 

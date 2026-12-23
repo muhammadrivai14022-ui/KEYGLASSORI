@@ -37,9 +37,32 @@ object Mapper : InputReader.Listener {
     private var lx = 0f; private var ly = 0f
     private val lookRelease = Runnable { if (lookOn) { Injector.up(30); lookOn = false } }
 
+    // Kursor virtual (tahan ALT atau kunci lewat menu): kamera berhenti, klik kiri = sentuh di posisi kursor
+    @Volatile var cursorMode = false; private set
+    var cx = 0f; var cy = 0f
+    var onCursor: (() -> Unit)? = null
+    private var altHeld = false
+    private var freeLock = false
+    private var curDown = false
+    val freeLocked get() = freeLock
+    fun toggleFree() { freeLock = !freeLock; updateCursorMode() }
+
+    // gabungkan event mouse per ~8 ms supaya halus
+    private var accX = 0f; private var accY = 0f
+    private var flushPending = false
+    private val flush = Runnable { flushPending = false; doFlush() }
+
+    private var scrT = 0L
+    private var scrV = 0 to 0
+    private fun scr(c: Context): Pair<Int, Int> {
+        val now = android.os.SystemClock.uptimeMillis()
+        if (now - scrT > 500) { scrV = screen(c); scrT = now }
+        return scrV
+    }
+
     fun radius(m: Item, h: Float): Float = when (m.type) {
         STICK -> (if (m.size > 0f) m.size else Prefs.mapR / 100f) * h
-        LOOK -> (if (m.size > 0f) m.size else 0.22f) * h
+        LOOK -> (if (m.size > 0f) m.size else 0.30f) * h
         else -> 0f
     }
 
@@ -132,6 +155,7 @@ object Mapper : InputReader.Listener {
         if (active) return
         active = true
         InputReader.add(this)
+        if (Prefs.mapSlow) Injector.sh("settings put system pointer_speed -7")
     }
 
     fun stop() {
@@ -139,6 +163,7 @@ object Mapper : InputReader.Listener {
         active = false
         InputReader.remove(this)
         releaseAll()
+        if (Prefs.mapSlow) Injector.sh("settings put system pointer_speed 0")
     }
 
     fun pause(p: Boolean) { paused = p; if (p) releaseAll() }
@@ -149,6 +174,7 @@ object Mapper : InputReader.Listener {
         downIds.clear()
         if (stickOn) { Injector.up(0); stickOn = false }
         if (lookOn) { Injector.up(30); lookOn = false }
+        if (curDown) { Injector.up(28); curDown = false }
         hd.removeCallbacks(lookRelease)
         downKeys.clear()
     }
@@ -157,7 +183,13 @@ object Mapper : InputReader.Listener {
         val c = app ?: return
         if (!active || paused || typing) return
         if (!Injector.running) Injector.start(c)
-        val (w, h) = screen(c)
+        val (w, h) = scr(c)
+        if (name == "KEY_LEFTALT" || name == "KEY_RIGHTALT") { altHeld = down; updateCursorMode() }
+        if (cursorMode && name == "BTN_LEFT") {
+            if (down) { if (!curDown) { curDown = true; Injector.down(28, cx, cy) } }
+            else if (curDown) { curDown = false; Injector.up(28) }
+            return
+        }
         if (name in WASD) {
             if (down) downKeys.add(name) else downKeys.remove(name)
             updateStick(w, h)
@@ -193,11 +225,24 @@ object Mapper : InputReader.Listener {
         Injector.move(0, s.x * w + dx / len * r, s.y * h + dy / len * r)
     }
 
+    private fun updateCursorMode() {
+        val c = app ?: return
+        val mode = altHeld || freeLock
+        if (mode == cursorMode) return
+        cursorMode = mode
+        if (mode) {
+            if (lookOn) { Injector.up(30); lookOn = false }
+            hd.removeCallbacks(lookRelease)
+            if (cx == 0f && cy == 0f) { val (w, h) = scr(c); cx = w / 2f; cy = h / 2f }
+        } else if (curDown) { curDown = false; Injector.up(28) }
+        onCursor?.invoke()
+    }
+
     override fun onRel(dx: Int, dy: Int, wheel: Int) {
         val c = app ?: return
         if (!active || paused || typing) return
-        val (w, h) = screen(c)
-        if (wheel != 0) {
+        if (wheel != 0 && !cursorMode) {
+            val (w, h) = scr(c)
             val key = if (wheel > 0) "WHEEL_UP" else "WHEEL_DOWN"
             for (m in items) if (m.type == TAP && m.key == key) {
                 val id = 1 + items.indexOf(m)
@@ -206,16 +251,33 @@ object Mapper : InputReader.Listener {
             }
         }
         if (dx == 0 && dy == 0) return
+        accX += dx; accY += dy
+        if (!flushPending) { flushPending = true; hd.postDelayed(flush, 8) }
+    }
+
+    private fun doFlush() {
+        val c = app ?: return
+        val dx = accX; val dy = accY
+        accX = 0f; accY = 0f
+        if (dx == 0f && dy == 0f || !active || paused || typing) return
+        val (w, h) = scr(c)
+        if (cursorMode) {
+            val k = Prefs.mapSens / 4f
+            cx = (cx + dx * k).coerceIn(0f, w - 1f); cy = (cy + dy * k).coerceIn(0f, h - 1f)
+            if (curDown) Injector.move(28, cx, cy)
+            onCursor?.invoke()
+            return
+        }
         val look = items.firstOrNull { it.look } ?: return
-        val cx = look.x * w; val cy = look.y * h
+        val ox = look.x * w; val oy = look.y * h
         val r = radius(look, h.toFloat())
         val k = Prefs.mapSens / 5f
-        if (!lookOn) { lx = cx; ly = cy; Injector.down(30, lx, ly); lookOn = true }
+        if (!lookOn) { lx = ox; ly = oy; Injector.down(30, lx, ly); lookOn = true }
         lx += dx * k; ly += dy * k
-        if (hypot(lx - cx, ly - cy) > r) {
-            Injector.up(30); Injector.down(30, cx, cy); lx = cx; ly = cy
+        if (hypot(lx - ox, ly - oy) > r * 0.8f) {   // kembalikan jari ke tengah, tanpa jeda
+            Injector.up(30); lx = ox; ly = oy; Injector.down(30, lx, ly)
         } else Injector.move(30, lx, ly)
         hd.removeCallbacks(lookRelease)
-        hd.postDelayed(lookRelease, 90)
+        hd.postDelayed(lookRelease, 250)
     }
 }
